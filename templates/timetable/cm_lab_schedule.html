@@ -1,0 +1,126 @@
+{% extends 'base.html' %}
+{% load timetable_tags %}
+{% block title %}جداول المعامل{% endblock %}
+{% block page_title %}جداول المعامل{% endblock %}
+{% block content %}
+<div class="page-header fade-in-up">
+  <div class="page-header-title">
+    <div class="page-header-icon" style="background:linear-gradient(135deg,#e67e22,#f39c12);"><i class="fas fa-microscope"></i></div>
+    <div><h4>جداول المعامل</h4><div class="page-header-sub">إدارة وعرض جداول المعامل الأسبوعية</div></div>
+  </div>
+  <a href="{% url 'cm_lab_add' %}" class="btn btn-tms btn-sm"><i class="fas fa-plus me-1"></i>إضافة جدول معمل</a>
+</div>
+
+<div class="card mb-3 fade-in-up">
+  <div class="card-body py-2">
+    <div class="d-flex gap-2 align-items-end flex-wrap">
+      <div>
+        <label class="form-label" style="font-size:0.78rem;">القسم</label>
+        <select id="deptFilter" class="form-select form-select-sm" onchange="applyFilters()">
+          <option value="">كل الأقسام</option>
+          {% for dept in departments %}
+          <option value="{{ dept.pk }}" {% if selected_dept == dept.pk|stringformat:"s" %}selected{% endif %}>{{ dept.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="button" onclick="clearFilters()" id="clearBtn" class="btn btn-xs btn-outline-danger align-self-end" style="{% if not selected_dept %}display:none{% endif %}">إلغاء</button>
+      <span id="filterSpinner" class="text-muted align-self-end" style="font-size:0.78rem;display:none;"><i class="fas fa-circle-notch fa-spin me-1"></i>جاري التحميل...</span>
+    </div>
+  </div>
+</div>
+
+<div id="scheduleContent">
+<div class="card fade-in-up fade-in-up-1">
+  <div class="table-wrap">
+    <table class="tms-table">
+      <thead>
+        <tr><th>المادة</th><th>القسم</th><th>الأستاذ</th><th>المساعد</th><th>اليوم</th><th>الوقت</th><th>المعمل</th><th>المجموعة</th><th>الإجراءات</th></tr>
+      </thead>
+      <tbody>
+        {% for s in schedules %}
+        <tr>
+          <td><span class="fw-semibold" style="color:#7a4500;">{{ s.course.course_name }}</span></td>
+          <td style="font-size:0.82rem;">{{ s.department.name }}</td>
+          <td style="font-size:0.82rem;">{{ s.professor.name }}</td>
+          <td style="font-size:0.82rem;">{{ s.assistant.name|default:"—" }}</td>
+          <td><span class="chip">{{ s.day_of_week|day_arabic }}</span></td>
+          <td style="font-size:0.78rem;font-variant-numeric:tabular-nums;">{{ s.start_time|time:"H:i" }}-{{ s.end_time|time:"H:i" }}</td>
+          <td style="font-size:0.82rem;">{{ s.hall.name }}</td>
+          <td>{% if s.group_number %}<span class="badge-tms badge-warning-soft">{{ s.group_number }}</span>{% else %}—{% endif %}</td>
+          <td>
+            <div class="d-flex gap-1">
+              <a href="{% url 'cm_lab_edit' s.pk %}" class="btn btn-icon btn-outline-primary" title="تعديل"><i class="fas fa-edit"></i></a>
+              <button onclick="confirmDelete('{% url 'cm_lab_delete' s.pk %}', '{{ s.course.course_name|escapejs }}')" class="btn btn-icon btn-outline-danger" title="حذف"><i class="fas fa-trash"></i></button>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9"><div class="empty-state"><i class="fas fa-flask"></i><p>لا توجد جداول معامل</p></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="modal fade" id="deleteModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border-radius:16px;font-family:'Tajawal',sans-serif;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#922b21,#e74c3c);border-radius:16px 16px 0 0;color:#fff;">
+        <h6 class="modal-title fw-800"><i class="fas fa-trash me-2"></i>تأكيد الحذف</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body text-center py-4">
+        <p style="font-size:0.95rem;">هل أنت متأكد من حذف جدول المعمل<br><strong id="deleteName" style="color:#c0392b;"></strong>؟</p>
+        <p class="text-muted" style="font-size:0.82rem;">لا يمكن التراجع عن هذا الإجراء.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">إلغاء</button>
+        <form id="deleteForm" method="post" style="display:inline;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger btn-sm"><i class="fas fa-trash me-1"></i>حذف</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const baseUrl = '{% url "cm_lab_schedule" %}';
+
+function applyFilters() {
+  const dept = document.getElementById('deptFilter').value;
+  const params = new URLSearchParams();
+  if (dept) params.set('dept_id', dept);
+  const url = baseUrl + (params.toString() ? '?' + params.toString() : '');
+  window.history.pushState({}, '', url);
+  document.getElementById('filterSpinner').style.display = '';
+  document.getElementById('clearBtn').style.display = dept ? '' : 'none';
+
+  fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+    .then(r => r.text())
+    .then(html => {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, 'text/html');
+      const newContent = doc.getElementById('scheduleContent');
+      if (newContent) document.getElementById('scheduleContent').innerHTML = newContent.innerHTML;
+      document.getElementById('filterSpinner').style.display = 'none';
+    })
+    .catch(() => { window.location.href = url; });
+}
+
+function clearFilters() {
+  document.getElementById('deptFilter').value = '';
+  applyFilters();
+}
+
+function confirmDelete(url, name) {
+  document.getElementById('deleteName').textContent = name;
+  document.getElementById('deleteForm').action = url;
+  new bootstrap.Modal(document.getElementById('deleteModal')).show();
+}
+</script>
+{% endblock %}
